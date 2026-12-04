@@ -181,3 +181,4 @@
 .addr-list li b { font-size: 14px; color: var(--fg); }
 .addr-list li span { font-size: 12px; color: var(--muted); }
 .addr-list li:hover, .addr-list li[aria-selected="true"] { background: var(--panel-2); }
+.hero-note { max-width: 520px; margin: 0 0 28px; color: #ff2a1a; font-weight: 800; font-size: 16px; line-height: 1.45; }

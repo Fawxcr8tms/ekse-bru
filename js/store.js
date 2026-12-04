@@ -93,7 +93,7 @@
       : '<div class="meter"><div class="meter-top"><span>' + (sold ? 'Gone' : t.left <= t.total * .25 ? 'Almost gone' : 'Remaining') + '</span><span class="big">' + (sold ? 'Sold out' : 'Only ' + t.left + ' of ' + t.total + ' remaining') + '</span></div><div class="bar"><i style="width:' + pct + '%"></i></div></div>';
     const blur = status === 'soon' ? ' style="filter:blur(16px) grayscale(.5) brightness(.75)"' : '';
     el.innerHTML = artTag(d) +
-      '<div>' + status_html + '<h1>' + esc(d.title) + '</h1>' + (d.story ? '<p class="story">' + esc(d.story) + '</p>' : '') + meter +
+      '<div>' + status_html + '<h1>' + esc(d.title) + '</h1>' + (d.story ? '<p class="story">' + esc(d.story) + '</p>' : '') + (cfg.displayNote ? '<p class="hero-note">' + esc(cfg.displayNote) + '</p>' : '') + meter +
       '<a class="btn red" href="#shop">' + (status === 'soon' ? 'Preview the drop' : sold ? 'See what sold out' : 'Shop the drop') + '</a></div>' +
       '<div class="hero-media"><div class="main"><img src="' + imgs[0] + '" alt="' + esc(d.title) + '"' + blur + '>' +
       (sold && status === 'live' ? '<div class="soldout-stamp"><span class="stamp">Sold out</span></div>' : '') + '</div>' +
