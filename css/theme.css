@@ -1,0 +1,49 @@
+/* ekse bru — per-drop theme layer.
+   The live drop's colours are written onto :root by EB.theme.apply (js/common.js).
+   Everything that used to be hard-coded black/white now follows those variables. */
+:root { --on-accent: #fff; --soft: #c9c9c9; --ticker-bg: var(--red); --ticker-fg: #fff; }
+body { transition: background-color .5s, color .5s; }
+
+/* shared components */
+.btn:hover, .btn.ghost:hover { color: var(--bg); }
+.btn.red, .btn.red:hover { color: var(--on-accent); }
+.input, select.input, textarea.input { background: var(--bg); border-color: var(--line); color: var(--fg); }
+.input::placeholder { color: var(--dim); }
+.badge { color: var(--bg); }
+.badge.red { color: var(--on-accent); }
+.toast { background: var(--fg); color: var(--bg); }
+.toast[data-kind="error"] { background: var(--red); color: var(--on-accent); }
+
+/* storefront */
+.ticker { background: var(--ticker-bg); color: var(--ticker-fg); }
+.site-header { background: color-mix(in srgb, var(--bg) 88%, transparent); }
+.cart-btn .n { color: var(--bg); }
+.cart-btn .n.has { color: var(--on-accent); }
+.hero .story, .line, .success p { color: var(--soft); }
+.bar { background: var(--line); }
+.stamp { color: var(--on-accent); }
+.site-footer .links a:hover, .opt-label em, .line.total { color: var(--fg); }
+.modal-box, .drawer { background: var(--bg); }
+.modal-x { background: var(--bg); color: var(--fg); }
+.modal-x:hover { color: var(--on-accent); }
+.gallery { background: var(--panel); }
+.swatch { border-color: var(--line); }
+.swatch[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--red); }
+.size { border-color: var(--line); background: var(--bg); }
+.size:hover { border-color: var(--fg); }
+.size[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.qty { border-color: var(--line); }
+.qty button:hover { background: var(--fg); color: var(--bg); }
+.sim-note { border-color: var(--line); }
+.success .check { color: var(--on-accent); }
+.success code { background: var(--panel-2); }
+
+/* white logo files flip to black if a drop picks a light background */
+:root[data-light] .brand img, :root[data-light] .site-footer img { filter: invert(1); }
+
+/* giant drop artwork behind the hero title */
+.hero { position: relative; isolation: isolate; overflow: hidden; }
+.hero-art { position: absolute; z-index: -1; pointer-events: none; left: -7%; top: 50%; width: min(70vw, 1040px); max-width: none; height: auto; transform: translateY(-50%) rotate(-8deg); opacity: .3; }
+@media (max-width: 900px) {
+  .hero-art { left: auto; right: -30%; top: -3%; width: 120vw; transform: rotate(-8deg); opacity: .22; }
+}
