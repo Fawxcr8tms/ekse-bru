@@ -20,9 +20,26 @@
   /* Shared stock: stock.json in the repo is the single source of truth for every visitor.
      Edit it on GitHub after a WhatsApp order is paid and every buyer sees the new number. */
   let stockCache = null, stockAt = 0;
+  /* Supabase (automatic stock): set url + anonKey in js/config.js. The anon key is public by design;
+     the database only lets visitors read stock and call reserve_stock(), never edit it directly. */
+  const sb = {
+    on: !!(cfg.supabase && cfg.supabase.url && cfg.supabase.anonKey),
+    headers: () => ({ apikey: cfg.supabase.anonKey, Authorization: 'Bearer ' + cfg.supabase.anonKey, 'Content-Type': 'application/json' }),
+    async reserve(type, qty) {
+      const r = await fetch(cfg.supabase.url + '/rest/v1/rpc/reserve_stock', { method: 'POST', headers: sb.headers(), body: JSON.stringify({ p_type: type, p_qty: qty }) });
+      if (!r.ok) throw new Error('Couldn\'t reach the stock counter. Check your connection and try again.');
+      return r.json(); // { ok, left }
+    }
+  };
   async function sharedStock() {
     if (stockCache && Date.now() - stockAt < 60000) return stockCache;
-    try { const r = await fetch('stock.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) { stockCache = await r.json(); stockAt = Date.now(); } } catch (e) {}
+    try {
+      if (sb.on) {
+        const r = await fetch(cfg.supabase.url + '/rest/v1/stock?select=type,total,sold', { headers: sb.headers(), cache: 'no-store' });
+        if (r.ok) { stockCache = Object.fromEntries((await r.json()).map(x => [x.type, x])); stockAt = Date.now(); return stockCache; }
+      }
+      const r = await fetch('stock.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) { stockCache = await r.json(); stockAt = Date.now(); }
+    } catch (e) {}
     return stockCache;
   }
 
@@ -250,7 +267,7 @@
       '<p class="sim-note">Orders are finished on WhatsApp. Tap the button below and your order opens in a chat with ekse bru, already typed out. Hit send and we\'ll sort payment and delivery with you.</p>' +
       '<label class="field"><span>Your name</span><input class="input" name="name" autocomplete="name" required></label>' +
       '<button type="button" class="btn ghost block sm" id="locBtn" style="margin-bottom:14px">📍 Use my current location</button>' +
-      '<label class="field"><span>Street address</span><input class="input" name="street" autocomplete="street-address" placeholder="e.g. 12 Vilakazi St"></label>' +
+      '<div class="field addr-wrap"><span>Street address</span><input class="input" name="street" id="streetIn" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="addrList" placeholder="Start typing, e.g. 12 Vilakazi St"><ul class="addr-list" id="addrList" role="listbox" hidden></ul></div>' +
       '<div class="row2"><label class="field"><span>Suburb / city</span><input class="input" name="area" autocomplete="address-level2" placeholder="e.g. Orlando West, Soweto"></label><label class="field"><span>Postal code</span><input class="input" name="zip" inputmode="numeric" autocomplete="postal-code"></label></div>' +
       '<input type="hidden" name="pin">' +
       '<div class="form-error" id="coErr" role="alert"></div></form>';
@@ -281,10 +298,47 @@
     } finally { btn.disabled = false; }
   }
 
+  /* Address suggestions while typing (Photon / OpenStreetMap, free, no key), limited to South Africa */
+  const addr = { timer: 0, ctrl: null, items: [], active: -1 };
+  function fmtAddr(pr) {
+    const street = [pr.housenumber, pr.street || (pr.type === 'street' ? pr.name : '')].filter(Boolean).join(' ') || pr.name || '';
+    const area = [pr.district || pr.locality, pr.city || pr.county].filter((v, i, a) => v && a.indexOf(v) === i).join(', ');
+    return { street, area, zip: pr.postcode || '', label: [street, area, pr.postcode].filter(Boolean).join(', ') };
+  }
+  function closeAddr() { const l = $('#addrList'); if (l) { l.hidden = true; l.innerHTML = ''; } const i = $('#streetIn'); if (i) i.setAttribute('aria-expanded', 'false'); addr.items = []; addr.active = -1; }
+  function renderAddr() {
+    const l = $('#addrList'); if (!l) return;
+    if (!addr.items.length) return closeAddr();
+    l.innerHTML = addr.items.map((a, i) => '<li role="option" data-ai="' + i + '"' + (i === addr.active ? ' aria-selected="true"' : '') + '><b>' + esc(a.street || a.area) + '</b><span>' + esc([a.area, a.zip].filter(Boolean).join(', ')) + '</span></li>').join('');
+    l.hidden = false; $('#streetIn').setAttribute('aria-expanded', 'true');
+  }
+  function pickAddr(i) {
+    const a = addr.items[i], form = $('#coForm'); if (!a || !form) return;
+    form.elements.street.value = a.street; if (a.area) form.elements.area.value = a.area; if (a.zip) form.elements.zip.value = a.zip;
+    if (a.lat != null) form.elements.pin.value = 'https://maps.google.com/?q=' + a.lat.toFixed(6) + ',' + a.lon.toFixed(6);
+    closeAddr();
+  }
+  function searchAddr(q) {
+    clearTimeout(addr.timer);
+    if (q.trim().length < 3) return closeAddr();
+    addr.timer = setTimeout(async () => {
+      if (addr.ctrl) addr.ctrl.abort(); addr.ctrl = new AbortController();
+      try {
+        const r = await fetch('https://photon.komoot.io/api/?limit=8&lang=en&bbox=16.3,-35,33,-22&q=' + encodeURIComponent(q), { signal: addr.ctrl.signal });
+        const seen = {};
+        addr.items = ((await r.json()).features || [])
+          .filter(f => (f.properties.countrycode || '').toUpperCase() === 'ZA')
+          .map(f => Object.assign(fmtAddr(f.properties), { lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] }))
+          .filter(a => a.label && !seen[a.label] && (seen[a.label] = 1)).slice(0, 5);
+        addr.active = -1; renderAddr();
+      } catch (e) { if (e.name !== 'AbortError') closeAddr(); }
+    }, 300);
+  }
+
   function waLink(text) { return 'https://wa.me/' + cfg.whatsapp + '?text=' + encodeURIComponent(text); }
 
-  function pay() {
-    const form = $('#coForm'), err = $('#coErr'); err.textContent = '';
+  async function pay() {
+    const form = $('#coForm'), err = $('#coErr'), btn = $('#payBtn'); err.textContent = '';
     const f = Object.fromEntries(new FormData(form).entries());
     if (!String(f.name || '').trim()) { err.textContent = 'Pop your name in first.'; form.elements.name.focus(); return; }
     const items = cart.items.map(i => ({ ...i }));
@@ -296,12 +350,31 @@
       (['street', 'area', 'zip'].some(k => String(f[k] || '').trim()) ? '\nAddress: ' + ['street', 'area', 'zip'].map(k => String(f[k] || '').trim()).filter(Boolean).join(', ') : '') +
       (f.pin ? '\nMap pin: ' + f.pin : '');
     const url = waLink(msg);
-    const w = window.open(url, '_blank'); if (!w) location.href = url;
+    let w = null;
+    if (sb.on) {
+      // open the tab now (inside the tap) so phones don't block it, then point it at WhatsApp once stock is reserved
+      w = window.open('', '_blank'); btn.disabled = true; btn.textContent = 'Reserving yours…';
+      const qtyByType = {}; items.forEach(i => qtyByType[i.type] = (qtyByType[i.type] || 0) + i.qty);
+      try {
+        for (const [type, qty] of Object.entries(qtyByType)) {
+          const res = await sb.reserve(type, qty);
+          if (!res || !res.ok) {
+            if (w) w.close();
+            stockAt = 0; await refresh(); state.view = 'cart'; renderCart();
+            toast(res && res.left > 0 ? 'Only ' + res.left + ' left. Lower the quantity.' : 'Sorry, that just sold out.', 'error');
+            return;
+          }
+        }
+      } catch (e) { if (w) w.close(); err.textContent = e.message; btn.disabled = false; btn.textContent = 'Order on WhatsApp'; return; }
+      stockAt = 0;
+    }
+    if (w) w.location.href = url; else { w = window.open(url, '_blank'); if (!w) location.href = url; }
     cart.clear(); state.view = 'done';
     $('#drawerTitle').textContent = 'Almost yours';
     $('#drawerBody').innerHTML = '<div class="success"><div class="check">✓</div><h3>Send it on WhatsApp</h3><p>Your order is typed out in WhatsApp. Hit send and we\'ll reply with payment and delivery details.</p><p style="color:var(--muted);font-size:13px">WhatsApp didn\'t open? <a href="' + esc(url) + '" target="_blank" rel="noopener">Tap here</a>.</p></div>';
     $('#drawerFoot').innerHTML = '<button class="btn block" id="doneBtn">Keep browsing</button>';
     $('#cartCount').textContent = 0; $('#cartCount').classList.remove('has');
+    refresh();
   }
 
   /* ---------------- events ---------------- */
@@ -336,7 +409,18 @@
       else if (id === 'payBtn') pay();
       else if (id === 'doneBtn' || id === 'contShop') { state.view = 'cart'; closeAll(); renderCart(); }
     });
-    $('#drawerBody').addEventListener('click', (e) => { if (e.target.id === 'locBtn') useLocation(); });
+    $('#drawerBody').addEventListener('click', (e) => {
+      if (e.target.id === 'locBtn') useLocation();
+      const li = e.target.closest('[data-ai]'); if (li) pickAddr(+li.dataset.ai);
+      else if (!e.target.closest('.addr-wrap')) closeAddr();
+    });
+    $('#drawerBody').addEventListener('input', (e) => { if (e.target.id === 'streetIn') { $('#coForm').elements.pin.value = ''; searchAddr(e.target.value); } });
+    $('#drawerBody').addEventListener('keydown', (e) => {
+      if (e.target.id !== 'streetIn' || !addr.items.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); addr.active = (addr.active + (e.key === 'ArrowDown' ? 1 : -1) + addr.items.length) % addr.items.length; renderAddr(); }
+      else if (e.key === 'Enter' && addr.active >= 0) { e.preventDefault(); pickAddr(addr.active); }
+      else if (e.key === 'Escape') { e.stopPropagation(); closeAddr(); }
+    });
     $('#drawerBody').addEventListener('submit', (e) => { e.preventDefault(); pay(); });
     cart.subscribe(renderCart);
     bindZoom();

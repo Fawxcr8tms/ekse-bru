@@ -174,3 +174,10 @@
 }
 
 .display-note { margin: 0; padding: 12px 14px; border-left: 3px solid var(--red); background: var(--panel-2); font-size: 13px; line-height: 1.5; color: var(--fg); }
+.addr-wrap { position: relative; }
+.addr-list { position: absolute; left: 0; right: 0; top: 100%; z-index: 5; margin: 2px 0 0; padding: 0; list-style: none; background: var(--bg); border: 1px solid var(--fg); max-height: 260px; overflow: auto; }
+.addr-list li { padding: 11px 14px; cursor: pointer; border-bottom: 1px solid var(--line); display: grid; gap: 2px; }
+.addr-list li:last-child { border-bottom: 0; }
+.addr-list li b { font-size: 14px; color: var(--fg); }
+.addr-list li span { font-size: 12px; color: var(--muted); }
+.addr-list li:hover, .addr-list li[aria-selected="true"] { background: var(--panel-2); }
