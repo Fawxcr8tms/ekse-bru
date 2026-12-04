@@ -172,3 +172,5 @@
   .nav { gap: 14px; }
   .cd div { min-width: 64px; }
 }
+
+.display-note { margin: 0; padding: 12px 14px; border-left: 3px solid var(--red); background: var(--panel-2); font-size: 13px; line-height: 1.5; color: var(--fg); }

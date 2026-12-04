@@ -17,8 +17,19 @@
   const dropLabel = (d) => 'Drop ' + String(d.number).padStart(2, '0');
   const artTag = (d) => d && state.art[d.id] ? '<img class="hero-art" src="' + esc(state.art[d.id]) + '" alt="" aria-hidden="true">' : '';
 
+  /* Shared stock: stock.json in the repo is the single source of truth for every visitor.
+     Edit it on GitHub after a WhatsApp order is paid and every buyer sees the new number. */
+  let stockCache = null, stockAt = 0;
+  async function sharedStock() {
+    if (stockCache && Date.now() - stockAt < 60000) return stockCache;
+    try { const r = await fetch('stock.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) { stockCache = await r.json(); stockAt = Date.now(); } } catch (e) {}
+    return stockCache;
+  }
+
   async function load() {
     state.drops = await db.getDrops();
+    const shared = await sharedStock();
+    if (shared) state.drops.forEach(d => d.products.forEach(p => { const x = shared[p.type]; if (x) { p.stock = +x.total || 0; p.sold = Math.min(+x.sold || 0, p.stock); } }));
     state.byId = Object.fromEntries(state.drops.map(d => [d.id, d]));
     const live = state.drops.filter(d => eff(d) === 'live');
     const soon = state.drops.filter(d => eff(d) === 'soon').sort((a, b) => new Date(a.dropAt || 0) - new Date(b.dropAt || 0));
@@ -162,7 +173,7 @@
       (needsSize ? '<div><div class="opt-label"><span>Size</span><em>Oversized fit</em></div><div class="sizes" id="sizes">' + cfg.sizes.map(s => '<button class="size" data-size="' + s + '" aria-pressed="' + (m.size === s) + '">' + s + '</button>').join('') + '</div></div>' : '') +
       '<div><div class="opt-label"><span>Quantity</span><em>Max ' + cfg.maxPerItemPerOrder + ' per customer</em></div><div class="qty"><button data-q="-1" aria-label="Fewer">−</button><span id="qv">' + m.qty + '</span><button data-q="1" aria-label="More">+</button></div></div>' +
       '<button class="btn red block" id="addBtn">Add to cart</button><div class="form-error" id="addErr" role="alert"></div>' +
-      '<div class="fine"><p><b style="color:var(--fg)">Limited run of ' + p.stock + '.</b> Never restocked.</p><p>' + (needsSize ? 'Heavyweight cotton, boxy oversized cut. Size down for a regular fit.' : 'Premium vinyl, die-cut with a white border. Waterproof and scratch resistant.') + '</p><p>Ships in 3–5 working days across South Africa.</p></div>';
+      (cfg.displayNote ? '<p class="display-note">' + esc(cfg.displayNote) + '</p>' : '') + '<div class="fine"><p><b style="color:var(--fg)">Limited run of ' + p.stock + '.</b> Never restocked.</p><p>' + (needsSize ? 'Heavyweight cotton, boxy oversized cut. Size down for a regular fit.' : 'Premium vinyl, die-cut with a white border. Waterproof and scratch resistant.') + '</p><p>Ships in 3–5 working days across South Africa.</p></div>';
     updateStock();
   }
   function updateStock() {
@@ -238,9 +249,36 @@
       '<form id="coForm" novalidate style="padding-top:16px">' +
       '<p class="sim-note">Orders are finished on WhatsApp. Tap the button below and your order opens in a chat with ekse bru, already typed out. Hit send and we\'ll sort payment and delivery with you.</p>' +
       '<label class="field"><span>Your name</span><input class="input" name="name" autocomplete="name" required></label>' +
-      '<label class="field"><span>Delivery area (suburb / city)</span><input class="input" name="area" autocomplete="address-level2" placeholder="e.g. Soweto, Joburg"></label>' +
+      '<button type="button" class="btn ghost block sm" id="locBtn" style="margin-bottom:14px">📍 Use my current location</button>' +
+      '<label class="field"><span>Street address</span><input class="input" name="street" autocomplete="street-address" placeholder="e.g. 12 Vilakazi St"></label>' +
+      '<div class="row2"><label class="field"><span>Suburb / city</span><input class="input" name="area" autocomplete="address-level2" placeholder="e.g. Orlando West, Soweto"></label><label class="field"><span>Postal code</span><input class="input" name="zip" inputmode="numeric" autocomplete="postal-code"></label></div>' +
+      '<input type="hidden" name="pin">' +
       '<div class="form-error" id="coErr" role="alert"></div></form>';
     $('#drawerFoot').innerHTML = '<div class="line"><span>Subtotal</span><span>' + money(sub) + '</span></div><div class="line"><span>Shipping</span><span>' + (ship ? money(ship) : 'Free') + '</span></div><div class="line total"><span>Total</span><span>' + money(sub + ship) + '</span></div><button class="btn red block" id="payBtn">Order on WhatsApp</button><button class="btn ghost block sm" id="backCart">← Back to cart</button>';
+  }
+
+  async function useLocation() {
+    const btn = $('#locBtn'), form = $('#coForm'), err = $('#coErr'); err.textContent = '';
+    if (!navigator.geolocation) { err.textContent = 'Your browser can\'t share location. Type your address instead.'; return; }
+    btn.disabled = true; btn.textContent = 'Finding you…';
+    try {
+      const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 15000 }));
+      const { latitude: lat, longitude: lon } = pos.coords;
+      form.elements.pin.value = 'https://maps.google.com/?q=' + lat.toFixed(6) + ',' + lon.toFixed(6);
+      try {
+        const r = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=' + lat + '&lon=' + lon, { headers: { 'Accept-Language': 'en' } });
+        const a = (await r.json()).address || {};
+        const street = [a.house_number, a.road].filter(Boolean).join(' ');
+        const area = [a.suburb || a.neighbourhood || a.quarter, a.city || a.town || a.village || a.municipality].filter(Boolean).join(', ');
+        if (street) form.elements.street.value = street;
+        if (area) form.elements.area.value = area;
+        if (a.postcode) form.elements.zip.value = a.postcode;
+      } catch (e) { /* the map pin still goes in the message */ }
+      btn.textContent = '📍 Location added. Check it\'s right';
+    } catch (e) {
+      err.textContent = e && e.code === 1 ? 'Location blocked. Allow it in your browser, or type your address.' : 'Couldn\'t get your location. Type your address instead.';
+      btn.textContent = '📍 Use my current location';
+    } finally { btn.disabled = false; }
   }
 
   function waLink(text) { return 'https://wa.me/' + cfg.whatsapp + '?text=' + encodeURIComponent(text); }
@@ -254,7 +292,9 @@
     const lines = items.map(i => '• ' + i.qty + ' x ' + i.name + (i.color && i.color !== 'none' ? ' (' + i.color + ')' : '') + (i.size ? ', size ' + i.size : '') + ' = ' + money(i.price * i.qty));
     const msg = 'Ekse bru! I want to order:\n' + lines.join('\n') +
       '\n\nSubtotal: ' + money(sub) + '\nShipping: ' + (ship ? money(ship) : 'Free') + '\nTotal: ' + money(sub + ship) +
-      '\n\nName: ' + f.name.trim() + (String(f.area || '').trim() ? '\nDelivery area: ' + f.area.trim() : '');
+      '\n\nName: ' + f.name.trim() +
+      (['street', 'area', 'zip'].some(k => String(f[k] || '').trim()) ? '\nAddress: ' + ['street', 'area', 'zip'].map(k => String(f[k] || '').trim()).filter(Boolean).join(', ') : '') +
+      (f.pin ? '\nMap pin: ' + f.pin : '');
     const url = waLink(msg);
     const w = window.open(url, '_blank'); if (!w) location.href = url;
     cart.clear(); state.view = 'done';
@@ -296,6 +336,7 @@
       else if (id === 'payBtn') pay();
       else if (id === 'doneBtn' || id === 'contShop') { state.view = 'cart'; closeAll(); renderCart(); }
     });
+    $('#drawerBody').addEventListener('click', (e) => { if (e.target.id === 'locBtn') useLocation(); });
     $('#drawerBody').addEventListener('submit', (e) => { e.preventDefault(); pay(); });
     cart.subscribe(renderCart);
     bindZoom();

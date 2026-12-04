@@ -21,6 +21,9 @@ EB.config = {
   /* ---- WhatsApp checkout: international format, no + or leading 0 ---- */
   whatsapp: '27658925413',
 
+  /* ---- Note shown on every product (set to '' to hide) ---- */
+  displayNote: 'Heads up: the shirt in these photos has a spelling mistake. It\'s a display sample only. The shirt you get will have the correct spelling.',
+
   /* ---- Shop rules ---- */
   maxPerItemPerOrder: 2,        // strict drops: stop one person buying the whole run
   shippingFlat: 99,             // R
